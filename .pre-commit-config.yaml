@@ -50,7 +50,10 @@ repos:
     hooks:
       - id: shellcheck
 
-  - repo: https://github.com/rhysd/actionlint
-    rev: v1.7.12
+  # Python build of actionlint, with shellcheck installed next to it so the
+  # `run:` scripts are checked locally exactly as in CI.
+  - repo: https://github.com/Mateusz-Grzelinski/actionlint-py
+    rev: v1.7.12.25
     hooks:
       - id: actionlint
+        additional_dependencies: [shellcheck-py==0.12.0.1]
