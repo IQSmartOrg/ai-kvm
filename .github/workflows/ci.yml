@@ -28,12 +28,21 @@ jobs:
       - name: pre-commit (ruff, prettier, shellcheck, actionlint, hygiene)
         run: uv run pre-commit run --all-files --show-diff-on-failure
 
+  # Only what's needed:
+  # - macOS + newest Python: where `aikvm` runs (diskutil, capture card).
+  # - Linux + oldest supported Python: the floor in pyproject, and the OS the Pi
+  #   payload runs on. This job also builds the wheel and test-installs it.
   test:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, ubuntu-latest]
-        python: ["3.10", "3.13"]
+        include:
+          - os: macos-latest
+            python: "3.13"
+          - os: ubuntu-latest
+            python: "3.10"
+            build: true
+    name: test (${{ matrix.os }}, ${{ matrix.python }})
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v5
@@ -50,48 +59,33 @@ jobs:
       - name: Install dependencies
         run: uv sync --locked --dev
       - name: Unit, contract and end-to-end tests
-        run: uv run python -m unittest discover -s tests -v
+        run: uv run python -m unittest discover -s tests
 
-  build:
-    # Builds the sdist and wheel and proves the wheel works on its own:
-    # installed as a tool, outside the repo, with the Pi payload and skill inside.
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v5
-      - uses: astral-sh/setup-uv@v7
-        with:
-          enable-cache: true
       - name: Build sdist and wheel
+        if: matrix.build
         run: uv build
-      - name: Check the wheel contents
+      - name: Check the wheel contains the Pi payload and the skill
+        if: matrix.build
         run: |
-          uv run --no-project python - <<'PY'
+          uv run --no-project python - <<'EOF'
           import glob, zipfile
           names = set(zipfile.ZipFile(glob.glob("dist/*.whl")[0]).namelist())
-          need = [
-              "aikvm/cli.py",
-              "aikvm/skill/SKILL.md",
-              "aikvm/provisioning/pi/payload/install.sh",
-              "aikvm/provisioning/pi/payload/server.py",
-              "aikvm/provisioning/pi/payload/hid.py",
-              "aikvm/provisioning/pi/payload/keymap.py",
-              "aikvm/provisioning/pi/payload/gadget_setup.py",
-              "aikvm/provisioning/pi/payload/pihid-gadget.service",
-              "aikvm/provisioning/pi/payload/pihid-server.service",
+          payload = "aikvm/provisioning/pi/payload/"
+          need = ["aikvm/cli.py", "aikvm/skill/SKILL.md"] + [
+              payload + f for f in (
+                  "install.sh", "server.py", "hid.py", "keymap.py", "gadget_setup.py",
+                  "pihid-gadget.service", "pihid-server.service",
+              )
           ]
           missing = [n for n in need if n not in names]
           assert not missing, f"missing from wheel: {missing}"
           print("wheel contents ok")
-          PY
-      - name: Install the wheel as a tool and run it
+          EOF
+      - name: Install the wheel as a tool and run it outside the repo
+        if: matrix.build
         run: |
           uv tool install dist/*.whl
           cd "$RUNNER_TEMP"
           aikvm --version
           aikvm --help >/dev/null
           aikvm uninstall --dry-run
-      - uses: actions/upload-artifact@v7
-        with:
-          name: dist
-          path: dist/
-          if-no-files-found: error

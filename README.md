@@ -226,13 +226,15 @@ Pi server started from the copied boot-partition files to exact HID reports via
 isolated config:
 `AIKVM_TEST_REAL_CLAUDE=1 uv run python -m unittest discover -s tests -p test_cli.py -k RealClaude`.
 
-**CI** (`.github/workflows/ci.yml`, on push and pull request): a lint job runs
-`uv run pre-commit run --all-files`; a test job runs the whole suite on macOS
-and Ubuntu with Python 3.10 and 3.13 (ffmpeg and zsh installed; macOS-only
-tests skip on Linux).
-A build job runs `uv build`, checks that the wheel contains the Pi payload and
-the skill, installs the wheel with `uv tool install` and runs `aikvm` outside the
-repo. The wheel and sdist are kept as a workflow artifact.
+**CI** (`.github/workflows/ci.yml`, on push and pull request) runs three jobs,
+only what's needed:
+
+- **lint**: `uv run pre-commit run --all-files`.
+- **test (macOS, Python 3.13)**: the whole suite on the platform `aikvm` runs on.
+- **test (Ubuntu, Python 3.10)**: the whole suite on the oldest supported Python
+  and on Linux, like the Pi (macOS-only tests skip). It then runs `uv build`,
+  checks that the wheel contains the Pi payload and the skill, installs it with
+  `uv tool install` and runs `aikvm` outside the repo.
 
 ### Releasing
 
