@@ -94,21 +94,31 @@ class EndToEndTests(unittest.TestCase):
             "PIHID_PASSWORD_FILE": os.path.join(code_dir, "password"),
             "PIHID_DEVICES": self.hid.write_map(os.path.join(self.home, "devices.json")),
             "PIHID_KEY_DELAY_MS": "0",
-            "PIHID_LOG": "WARNING",
+            # INFO: the "listening on ..." line shows up in the failure message.
+            "PIHID_LOG": "INFO",
         }
+        log_path = os.path.join(self.home, "pi-server.log")
+        log = open(log_path, "wb")  # noqa: SIM115  (closed by addCleanup)
+        self.addCleanup(log.close)
+
+        def server_output():
+            with open(log_path, "rb") as f:
+                return f.read().decode(errors="replace")[-4000:]
+
         # Runs the copied server.py, which imports the copied hid.py and keymap.py.
         proc = subprocess.Popen(
             [sys.executable, os.path.join(code_dir, "server.py")],
             cwd=code_dir,
             env=env,
             stdout=subprocess.DEVNULL,
-            stderr=subprocess.PIPE,
+            stderr=log,  # a file, not a pipe: a full pipe would stall the server
         )
-        self.addCleanup(proc.stderr.close)
         self.addCleanup(proc.wait, 10)
         self.addCleanup(proc.terminate)
         url = f"http://127.0.0.1:{port}"
-        deadline = time.monotonic() + 15
+        started = time.monotonic()
+        # Generous: a cold CI runner can take a while to start a new Python.
+        deadline = started + 60
         while True:
             req = urllib.request.Request(
                 f"{url}/health", headers={"Authorization": f"Bearer {API_PASSWORD}"}
@@ -117,12 +127,17 @@ class EndToEndTests(unittest.TestCase):
                 with urllib.request.urlopen(req, timeout=2) as r:
                     self.assertTrue(json.loads(r.read())["ok"])
                 return url
-            except OSError:
+            except OSError as e:
                 if proc.poll() is not None:
-                    self.fail("Pi server exited: " + proc.stderr.read().decode())
+                    self.fail("Pi server exited:\n" + server_output())
                 if time.monotonic() > deadline:
-                    self.fail("Pi server did not come up")
-                time.sleep(0.1)
+                    err = server_output() or "(nothing)"
+                    self.fail(
+                        f"Pi server did not answer on {url} within "
+                        f"{time.monotonic() - started:.0f} s (last error: {e!r}).\n"
+                        f"Server output:\n{err}"
+                    )
+                time.sleep(0.2)
 
     def password_from_zshrc(self):
         out = subprocess.run(
