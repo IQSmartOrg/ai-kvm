@@ -1,0 +1,89 @@
+name: Release
+
+# Publishes the aikvm CLI when a version tag is pushed:
+#   1. bump `version` in pyproject.toml, commit, push
+#   2. git tag v0.2.0 && git push origin v0.2.0
+# The tag must match the version in pyproject.toml.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: Tag must match the version in pyproject.toml
+        run: |
+          version="$(uv run --no-project python -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')"
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match pyproject version $version"
+            exit 1
+          fi
+      - name: Lint and tests
+        run: |
+          uv sync --locked --dev
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg zsh
+          uv run pre-commit run --all-files --show-diff-on-failure
+          uv run python -m unittest discover -s tests
+      - name: Build sdist and wheel
+        run: uv build
+      - name: Install the wheel as a tool and run it
+        run: |
+          uv tool install dist/*.whl
+          cd "$RUNNER_TEMP"
+          aikvm --version | grep -F "${GITHUB_REF_NAME#v}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+
+  github-release:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+      - name: Create the GitHub release with the wheel and sdist
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "aikvm $GITHUB_REF_NAME" \
+            --generate-notes \
+            $([[ "$GITHUB_REF_NAME" == *-* ]] && echo --prerelease)
+
+  pypi:
+    # Off until PyPI is set up: add a trusted publisher on pypi.org for this repo
+    # (workflow release.yml, environment pypi), then set the repository variable
+    # PUBLISH_TO_PYPI=true. No API token is stored anywhere.
+    needs: build
+    if: vars.PUBLISH_TO_PYPI == 'true'
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/project/ai-kvm/
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+      - uses: astral-sh/setup-uv@v6
+      - name: Publish to PyPI (trusted publishing)
+        run: uv publish --trusted-publishing always dist/*

@@ -39,10 +39,18 @@ Requires macOS, [uv](https://docs.astral.sh/uv/) and ffmpeg:
 
 ```bash
 brew install uv ffmpeg
-git clone <this repo> ai-kvm && cd ai-kvm
-uv tool install --editable .      # puts `aikvm` on your PATH (~/.local/bin)
+
+# Latest release (a GitHub release tag)
+uv tool install git+https://github.com/IQSmartOrg/ai-kvm@v0.2.0
+# ...or from PyPI, once publishing there is switched on (see Releasing)
+uv tool install ai-kvm
+
 aikvm --help
+uv tool upgrade ai-kvm             # later, to update
 ```
+
+For development, install from a clone instead, so edits take effect immediately:
+`git clone https://github.com/IQSmartOrg/ai-kvm.git && cd ai-kvm && uv tool install --editable .`
 
 ## First-time setup
 
@@ -222,6 +230,32 @@ isolated config:
 `uv run pre-commit run --all-files`; a test job runs the whole suite on macOS
 and Ubuntu with Python 3.10 and 3.13 (ffmpeg and zsh installed; macOS-only
 tests skip on Linux).
+A build job runs `uv build`, checks that the wheel contains the Pi payload and
+the skill, installs the wheel with `uv tool install` and runs `aikvm` outside the
+repo. The wheel and sdist are kept as a workflow artifact.
+
+### Releasing
+
+`.github/workflows/release.yml` publishes the CLI when a `v*` tag is pushed:
+
+```bash
+# 1. set `version` in pyproject.toml (e.g. 0.3.0), then
+uv lock && git commit -am "Release 0.3.0" && git push
+# 2. tag it; the tag must match the version
+git tag v0.3.0 && git push origin v0.3.0
+```
+
+The workflow checks the tag against `pyproject.toml`, runs lint and tests, builds
+with `uv build`, test-installs the wheel, and creates a GitHub release with the
+wheel and sdist attached (tags with a `-`, like `v0.3.0-rc1`, become
+pre-releases).
+
+Publishing to **PyPI** is off until you set it up once, with no API token:
+on pypi.org add a _trusted publisher_ (pending publisher for a new project) for
+project `ai-kvm`, owner `IQSmartOrg`, repository `ai-kvm`, workflow
+`release.yml`, environment `pypi`; then in the GitHub repo settings create the
+environment `pypi` and the repository variable `PUBLISH_TO_PYPI=true`. A PyPI
+version can never be re-uploaded, so check the GitHub release first.
 
 ## Safety rules
 
