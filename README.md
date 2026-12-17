@@ -226,15 +226,20 @@ Pi server started from the copied boot-partition files to exact HID reports via
 isolated config:
 `AIKVM_TEST_REAL_CLAUDE=1 uv run python -m unittest discover -s tests -p test_cli.py -k RealClaude`.
 
-**CI** (`.github/workflows/ci.yml`, on push and pull request) runs three jobs,
-only what's needed:
+**CI** (`.github/workflows/ci.yml`, on push and pull request) runs only what's
+needed:
 
 - **lint**: `uv run pre-commit run --all-files`.
-- **test (macOS, Python 3.13)**: the whole suite on the platform `aikvm` runs on.
-- **test (Ubuntu, Python 3.10)**: the whole suite on the oldest supported Python
-  and on Linux, like the Pi (macOS-only tests skip). It then runs `uv build`,
-  checks that the wheel contains the Pi payload and the skill, installs it with
-  `uv tool install` and runs `aikvm` outside the repo.
+- **test (Ubuntu, Python 3.10)**: the whole suite on the oldest supported
+  Python (macOS-only tests skip). It then runs `uv build`, checks that the wheel
+  contains the Pi payload and the skill, installs it with `uv tool install` and
+  runs `aikvm` outside the repo.
+
+**macOS tests** (`.github/workflows/macos.yml`) are not run on every push: the
+pre-push hook already runs the whole suite on your Mac. They run before every
+release (the release waits for them) and on demand from the Actions tab
+(_macOS tests_ → _Run workflow_). They include the macOS-only checks: the disk
+safety guard against the runner's real disks and the AVFoundation device list.
 
 ### Releasing
 
@@ -247,7 +252,8 @@ uv lock && git commit -am "Release 0.3.0" && git push
 git tag v0.3.0 && git push origin v0.3.0
 ```
 
-The workflow checks the tag against `pyproject.toml`, runs lint and tests, builds
+The workflow checks the tag against `pyproject.toml`, runs lint and tests (Linux,
+plus the macOS tests), builds
 with `uv build`, test-installs the wheel, and creates a GitHub release with the
 wheel and sdist attached (tags with a `-`, like `v0.3.0-rc1`, become
 pre-releases).

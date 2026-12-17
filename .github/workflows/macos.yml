@@ -1,0 +1,28 @@
+name: macOS tests
+
+# Not on every push: the pre-push hook runs the suite on the developer's Mac.
+# This runs before every release (called from release.yml) and on demand:
+# Actions tab -> "macOS tests" -> Run workflow.
+on:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  test-macos:
+    name: test (macos-latest, 3.13)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+          python-version: "3.13"
+      - name: Install ffmpeg (capture pipeline tests use its lavfi test pattern)
+        run: brew install ffmpeg
+      - name: Install dependencies
+        run: uv sync --locked --dev
+      - name: Unit, contract and end-to-end tests (incl. macOS-only disk and capture checks)
+        run: uv run python -m unittest discover -s tests

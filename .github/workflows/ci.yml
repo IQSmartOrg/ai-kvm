@@ -28,17 +28,13 @@ jobs:
       - name: pre-commit (ruff, prettier, shellcheck, actionlint, hygiene)
         run: uv run pre-commit run --all-files --show-diff-on-failure
 
-  # Only what's needed:
-  # - macOS + newest Python: where `aikvm` runs (diskutil, capture card).
-  # - Linux + oldest supported Python: the floor in pyproject, and the OS the Pi
-  #   payload runs on. This job also builds the wheel and test-installs it.
+  # Linux + oldest supported Python (the floor in pyproject; the Pi runs Linux).
+  # macOS tests run in macos.yml: before each release, or by hand. Day to day
+  # the pre-push hook already runs the whole suite on the developer's Mac.
   test:
     strategy:
-      fail-fast: false
       matrix:
         include:
-          - os: macos-latest
-            python: "3.13"
           - os: ubuntu-latest
             python: "3.10"
             build: true

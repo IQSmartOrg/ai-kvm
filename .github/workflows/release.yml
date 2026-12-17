@@ -47,8 +47,12 @@ jobs:
           path: dist/
           if-no-files-found: error
 
+  macos:
+    # The macOS-only tests (real disk safety guard, AVFoundation device list).
+    uses: ./.github/workflows/macos.yml
+
   github-release:
-    needs: build
+    needs: [build, macos]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -71,7 +75,7 @@ jobs:
     # Off until PyPI is set up: add a trusted publisher on pypi.org for this repo
     # (workflow release.yml, environment pypi), then set the repository variable
     # PUBLISH_TO_PYPI=true. No API token is stored anywhere.
-    needs: build
+    needs: [build, macos]
     if: vars.PUBLISH_TO_PYPI == 'true'
     runs-on: ubuntu-latest
     environment:
