@@ -427,10 +427,65 @@ def stream_progress(src, dest, keep=8192):
     return tail.decode(errors="replace")
 
 
+def stop_indexing(partition):
+    """Ask Spotlight to leave a freshly mounted volume alone.
+
+    Right after `eraseDisk` macOS mounts the new volume and Spotlight (mdsync)
+    starts indexing it, which can block the unmount for a while. A
+    `.metadata_never_index` file in the volume root tells it not to.
+    """
+    try:
+        mp = diskutil_plist("info", partition).get("MountPoint")
+        if mp:
+            with open(os.path.join(mp, ".metadata_never_index"), "w"):
+                pass
+    except (OSError, subprocess.CalledProcessError, plistlib.InvalidFileException):
+        pass
+
+
+def _diskutil_retry(verb, disk, tries=6, delay=2.0, force=True):
+    """Run `diskutil <verb> /dev/<disk>`, retrying while macOS holds the volume.
+
+    Spotlight or Finder can briefly hold a just-mounted volume ("Unmount was
+    dissented by PID ... mdsync"). Retry for a few seconds, then force it: the
+    card is ours to overwrite (or, for eject, already synced).
+    """
+    last = ""
+    for attempt in range(tries):
+        try:
+            run(["diskutil", verb, f"/dev/{disk}"], capture_output=True)
+            return
+        except subprocess.CalledProcessError as e:
+            last = (e.stderr or e.stdout or "").strip()
+            if attempt < tries - 1:
+                time.sleep(delay)
+    if force:
+        try:
+            run(["diskutil", verb, "force", f"/dev/{disk}"], capture_output=True)
+            return
+        except subprocess.CalledProcessError as e:
+            last = (e.stderr or e.stdout or "").strip() or last
+    raise SetupError(
+        f"macOS would not {verb} /dev/{disk}: {last or 'unknown reason'}. "
+        "Close any Finder window showing the card, wait a few seconds and run "
+        "`aikvm setup sd` again (the card is only overwritten after it is unmounted)."
+    )
+
+
+def unmount_disk(disk):
+    stop_indexing(f"{disk}s1")
+    _diskutil_retry("unmountDisk", disk)
+
+
+def eject_disk(disk):
+    stop_indexing(f"{disk}s1")
+    _diskutil_retry("eject", disk)
+
+
 def flash(image, disk):
     info(f"Formatting /dev/{disk}")
     run(["diskutil", "eraseDisk", "FAT32", "AIKVM", "MBRFormat", f"/dev/{disk}"])
-    run(["diskutil", "unmountDisk", f"/dev/{disk}"])
+    unmount_disk(disk)
 
     info(f"Writing Raspberry Pi OS to /dev/{disk} (your Mac password is needed)")
     print(f"    When it finishes, {NOT_READABLE_HINT}", flush=True)
@@ -707,7 +762,7 @@ def run_setup(args, before_next_steps=None):
         boot = wait_for_mount(f"{disk['id']}s1")
         configure_bootfs(boot, cfg)
         run(["sync"])
-        run(["diskutil", "eject", f"/dev/{disk['id']}"])
+        eject_disk(disk["id"])
         record_settings(cfg)
         saved = offer_save_env(cfg, args.save_env)
         if before_next_steps:
@@ -716,6 +771,16 @@ def run_setup(args, before_next_steps=None):
         return 0
     except SetupError as e:
         print(f"\nError: {e}", file=sys.stderr)
+        return 1
+    except subprocess.CalledProcessError as e:
+        detail = (
+            (e.stderr or e.stdout or "").strip() if isinstance(e.stderr or e.stdout, str) else ""
+        )
+        print(
+            f"\nError: `{' '.join(map(str, e.cmd))}` failed (exit {e.returncode})"
+            + (f": {detail}" if detail else ""),
+            file=sys.stderr,
+        )
         return 1
     except KeyboardInterrupt:
         print("\nCancelled.", file=sys.stderr)

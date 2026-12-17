@@ -329,6 +329,69 @@ class FlashHelperTests(unittest.TestCase):
         )
         self.assertIn('Click "Ignore"', out.getvalue())
 
+    def _busy(self, fail_times, force_ok=True):
+        """A fake `run` whose plain unmount fails `fail_times` times (Spotlight busy)."""
+        calls = []
+
+        def fake(cmd, **kw):
+            calls.append(cmd)
+            if cmd[0] == "diskutil" and "force" in cmd:
+                if force_ok:
+                    return None
+            elif cmd[0] == "diskutil" and len(calls) <= fail_times:
+                pass
+            else:
+                return None
+            raise subprocess.CalledProcessError(
+                1, cmd, stderr="Unmount was dissented by PID 60703 (mdsync)"
+            )
+
+        return calls, fake
+
+    def test_unmount_retries_while_spotlight_holds_the_volume(self):
+        calls, fake = self._busy(fail_times=2)
+        with (
+            mock.patch.object(s, "run", side_effect=fake),
+            mock.patch.object(s, "diskutil_plist", return_value={}),
+            mock.patch.object(s.time, "sleep") as sleep,
+        ):
+            s.unmount_disk("disk99")
+        self.assertEqual(calls, [["diskutil", "unmountDisk", "/dev/disk99"]] * 3)
+        self.assertEqual(sleep.call_count, 2)
+
+    def test_unmount_forces_after_retries(self):
+        calls, fake = self._busy(fail_times=99)
+        with (
+            mock.patch.object(s, "run", side_effect=fake),
+            mock.patch.object(s, "diskutil_plist", return_value={}),
+            mock.patch.object(s.time, "sleep"),
+        ):
+            s.unmount_disk("disk99")
+        self.assertEqual(calls[-1], ["diskutil", "unmountDisk", "force", "/dev/disk99"])
+        self.assertEqual(len(calls), 7)
+
+    def test_unmount_failure_is_a_clear_error(self):
+        _, fake = self._busy(fail_times=99, force_ok=False)
+        with (
+            mock.patch.object(s, "run", side_effect=fake),
+            mock.patch.object(s, "diskutil_plist", return_value={}),
+            mock.patch.object(s.time, "sleep"),
+            self.assertRaises(s.SetupError) as cm,
+        ):
+            s.unmount_disk("disk99")
+        self.assertIn("mdsync", str(cm.exception))
+        self.assertIn("aikvm setup sd", str(cm.exception))
+
+    def test_stop_indexing_marks_the_volume(self):
+        with tempfile.TemporaryDirectory() as vol:
+            with mock.patch.object(s, "diskutil_plist", return_value={"MountPoint": vol}):
+                s.stop_indexing("disk99s1")
+            self.assertTrue(os.path.exists(os.path.join(vol, ".metadata_never_index")))
+        with mock.patch.object(  # no mount point / diskutil failing: silently nothing
+            s, "diskutil_plist", side_effect=subprocess.CalledProcessError(1, ["diskutil"])
+        ):
+            s.stop_indexing("disk99s1")
+
     def test_mount_timeout_mentions_ignore(self):
         with (
             mock.patch.object(s, "diskutil_plist", return_value={}),
