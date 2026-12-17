@@ -1,0 +1,30 @@
+# Python / uv
+__pycache__/
+*.py[cod]
+.venv/
+*.egg-info/
+build/
+dist/
+.ruff_cache/
+.pytest_cache/
+.mypy_cache/
+
+# Secrets: API passwords, tokens and local config
+.env
+*.env
+*.token
+token
+password
+*.pem
+*.key
+
+# Local output of `aikvm screenshot`
+frame.png
+
+# macOS
+.DS_Store
+
+# Disk images
+*.img
+*.img.xz
+*.iso

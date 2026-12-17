@@ -1,0 +1,20 @@
+[Unit]
+Description=Pi HID bridge: HTTP API
+Requires=pihid-gadget.service
+After=pihid-gadget.service network-online.target
+Wants=network-online.target
+
+[Service]
+User=pihid
+Group=pihid
+EnvironmentFile=-/etc/pihid/env
+ExecStart=/usr/bin/python3 /opt/pihid/server.py
+Restart=on-failure
+RestartSec=2
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

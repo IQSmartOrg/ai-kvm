@@ -1,0 +1,13 @@
+[Unit]
+Description=Pi HID bridge: USB keyboard/mouse gadget
+Requires=sys-kernel-config.mount
+After=sys-kernel-config.mount systemd-modules-load.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/python3 /opt/pihid/gadget_setup.py up
+ExecStop=/usr/bin/python3 /opt/pihid/gadget_setup.py down
+
+[Install]
+WantedBy=multi-user.target
