@@ -158,8 +158,9 @@ class FfmpegAvfoundationCapture(CaptureSource):
 
     def grab(self):
         """One frame as PNG bytes, plus its width and height."""
-        if self.device is None:
-            self.device = choose_device(list_devices(), self.spec)
+        devices = list_devices()
+        if self.device is None or self.device not in devices:
+            self.device = choose_device(devices, self.spec)
         index, name = self.device
         last_err = ""
         # Capture cards differ in supported frame rates; try the common ones.

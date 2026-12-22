@@ -176,6 +176,45 @@ class CaptureTests(unittest.TestCase):
         with self.assertRaisesRegex(CaptureError, "AIKVM_CAPTURE_DEVICE"):
             capture.choose_device(devices)
 
+    def grab_with(self, cap, devices):
+        """cap.grab() with `devices` listed; returns the video device index ffmpeg opened."""
+        from unittest import mock
+
+        opened = []
+
+        def fake_run(cmd, **kwargs):
+            opened.append(cmd[cmd.index("-i") + 1])
+            return mock.Mock(returncode=0, stdout=make_png(10, 10), stderr=b"")
+
+        with (
+            mock.patch.object(capture, "list_devices", return_value=devices),
+            mock.patch.object(capture, "_ffmpeg", return_value="ffmpeg"),
+            mock.patch.object(capture.subprocess, "run", side_effect=fake_run),
+        ):
+            cap.grab()
+        return opened[-1]
+
+    def test_grab_keeps_device_while_it_is_still_listed(self):
+        cap = capture.FfmpegAvfoundationCapture()
+        devices = [(0, "FaceTime HD Camera"), (1, "USB Video")]
+        self.assertEqual(self.grab_with(cap, devices), "1:none")
+        self.assertEqual(self.grab_with(cap, devices), "1:none")
+        self.assertEqual(cap.device, (1, "USB Video"))
+
+    def test_grab_follows_card_after_renumbering(self):
+        cap = capture.FfmpegAvfoundationCapture()
+        self.grab_with(cap, [(0, "Capture screen 0"), (1, "USB Video")])
+        # the card reconnects: macOS gives index 1 to the Mac's camera
+        renumbered = [(0, "Capture screen 0"), (1, "FaceTime HD Camera"), (2, "USB Video")]
+        self.assertEqual(self.grab_with(cap, renumbered), "2:none")
+        self.assertEqual(cap.device, (2, "USB Video"))
+
+    def test_grab_never_opens_mac_camera_when_card_is_gone(self):
+        cap = capture.FfmpegAvfoundationCapture()
+        self.grab_with(cap, [(0, "Capture screen 0"), (1, "USB Video")])
+        with self.assertRaisesRegex(CaptureError, "no capture card found"):
+            self.grab_with(cap, [(0, "Capture screen 0"), (1, "FaceTime HD Camera")])
+
     def test_png_size(self):
         self.assertEqual(png_size(make_png(321, 123)), (321, 123))
         with self.assertRaises(CaptureError):
